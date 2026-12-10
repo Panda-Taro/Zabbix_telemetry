@@ -40,6 +40,36 @@ def test_t1_01_ptp_clock():
     assert result.missing_interfaces == ()
 
 
+def test_t1_01_ptp_clock_status_of_newer_nxos():
+    """clock-state がなく ptp-clock-status が届く版でも、同じキーで、届いた文字のまま送る(CV-01)。"""
+    data = fixture_document("show ptp clock")["data"]
+    del data["clock-state"]
+    data["ptp-clock-status"] = "Phase Locked"
+    assert as_dict(PTP_CLOCK.extract(data).values) == {
+        "show.ptp.clock.clock-state": "Phase Locked",
+        "show.ptp.clock.offset-from-master": -4,
+    }
+
+
+def test_t1_01_clock_state_has_priority():
+    """両方が届いた場合は clock-state だけを送る(CV-01)。"""
+    data = fixture_document("show ptp clock")["data"]
+    data["ptp-clock-status"] = "Phase Locked"
+    values = PTP_CLOCK.extract(data).values
+    assert [kv.value for kv in values if kv.key == "show.ptp.clock.clock-state"] == ["Locked"]
+
+
+@pytest.mark.parametrize("unusable", [None, 1, ["Locked"], "x" * 256])
+def test_t1_01_unusable_clock_state_falls_back(unusable):
+    """clock-state が使えない値の場合は ptp-clock-status を使い、どちらも使えなければ送らない(CV-01)。"""
+    data = fixture_document("show ptp clock")["data"]
+    data["clock-state"] = unusable
+    data["ptp-clock-status"] = "Phase Locked"
+    assert as_dict(PTP_CLOCK.extract(data).values)["show.ptp.clock.clock-state"] == "Phase Locked"
+    data["ptp-clock-status"] = unusable
+    assert "show.ptp.clock.clock-state" not in as_dict(PTP_CLOCK.extract(data).values)
+
+
 # ---------------------------------------------------------------- T1-02
 def test_t1_02_ptp_parent_takes_gm_id_not_clock_id():
     """show ptp parent から gm-id を取り出し、clock-id は取り出さない(CV-02)。

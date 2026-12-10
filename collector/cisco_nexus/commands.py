@@ -33,6 +33,8 @@ class FieldSpec:
     """Zabbixのキーの末尾に使う名前(例:inrate1)。"""
     kind: ValueKind
     """値の種類。"""
+    alternative_json_names: tuple[str, ...] = ()
+    """NX-OSの版によって項目名が違う場合の、別の項目名。json_name の値が使えないときに、順に探す。"""
 
 
 @dataclass(frozen=True)
@@ -93,9 +95,11 @@ def _extract_fields(
     """1つの行(または data の直下)から、定義した項目を取り出す。送らない値は含めない。"""
     result: list[KeyValue] = []
     for field in fields:
-        value = convert_value(source.get(field.json_name), field.kind)
-        if value is not None:
-            result.append(KeyValue(build_key(key_prefix, field.key_item, interface), value))
+        for json_name in (field.json_name, *field.alternative_json_names):
+            value = convert_value(source.get(json_name), field.kind)
+            if value is not None:
+                result.append(KeyValue(build_key(key_prefix, field.key_item, interface), value))
+                break
     return result
 
 
@@ -191,11 +195,18 @@ class InterfaceCommandSpec:
 # コマンドの定義(6.3.1、9.1.3〜9.1.6、9.2.3)
 # ======================================================================
 
+# ロック状態の項目名は、NX-OS 10.2 では clock-state、10.6 では ptp-clock-status(9.1.3)。
+# どちらも同じキーで、届いた文字のまま送る(例:Locked、Phase Locked)
 PTP_CLOCK = DeviceCommandSpec(
     name=CMD_PTP_CLOCK,
     key_prefix="show.ptp.clock",
     fields=(
-        FieldSpec(json_name="clock-state", key_item="clock-state", kind=ValueKind.TEXT),
+        FieldSpec(
+            json_name="clock-state",
+            key_item="clock-state",
+            kind=ValueKind.TEXT,
+            alternative_json_names=("ptp-clock-status",),
+        ),
         FieldSpec(json_name="offset-from-master", key_item="offset-from-master", kind=ValueKind.NUMBER),
     ),
 )
